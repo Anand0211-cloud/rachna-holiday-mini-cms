@@ -1,0 +1,268 @@
+/* Font Face Declarations */
+
+/* 1. South Korea Serif (H1 & Brand Display) */
+@font-face {
+  font-family: 'South Korea Serif';
+  src: url('./assets/South Korea Font/South-Korea.otf') format('opentype'),
+    url('./assets/South Korea Font/South-Korea.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'South Korea Script';
+  src: url('./assets/South Korea Font/South-Korea-Script.otf') format('opentype'),
+    url('./assets/South Korea Font/South-Korea-Script.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 2. Kudryashev Display (H2 & Display Titles) */
+@font-face {
+  font-family: 'Kudryashev Display';
+  src: url('./assets/Kudryashev-Display-Sans.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 3. MoonTime (Signature Accent Font) */
+@font-face {
+  font-family: 'MoonTime';
+  src: url('./assets/Moontime-Font/MoonTime-Regular.otf') format('opentype'),
+    url('./assets/Moontime-Font/MoonTime-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 4. Muli (Body & Copy Text) */
+@font-face {
+  font-family: 'Muli';
+  src: url('./assets/muli-2/Muli-1GDlj.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muli';
+  src: url('./assets/muli-2/MuliLight-lg9VZ.ttf') format('truetype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muli';
+  src: url('./assets/muli-2/MuliSemibold-BW0dG.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muli';
+  src: url('./assets/muli-2/MuliBold-YzEVy.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muli';
+  src: url('./assets/muli-2/MuliItalic-Rpvnv.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  /* Brand Color Palette */
+  --color-bg: #F6F4EF;
+  --color-charcoal: #1C1713;
+  --color-primary: #1C1713;
+  --color-gold: #B39F77;
+  --color-gold-light: #DFCFA8;
+  --color-brown-border: #7F6F60;
+  /* Used sparsely, mainly for button borders */
+  --color-white: #FFFFFF;
+  --color-black: #000000;
+  --color-card-bg: #FFFFFF;
+  --color-border-subtle: rgba(28, 23, 19, 0.08);
+
+  /* Typography mapping exact brand assets */
+  --font-h1: 'South Korea Serif', 'Cormorant Garamond', Georgia, serif;
+  --font-h2: 'Kudryashev Display', 'Playfair Display', Georgia, serif;
+  --font-body: 'Muli', 'Mulish', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-heading: 'Muli', 'Mulish', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: 'South Korea Serif', Georgia, serif;
+  --font-signature: 'MoonTime', 'South Korea Script', cursive;
+
+  /* Spacing & Transitions */
+  --transition-smooth: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-luxury: 0 20px 40px -15px rgba(28, 23, 19, 0.07);
+  --shadow-card: 0 10px 30px -10px rgba(28, 23, 19, 0.05);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+  max-width: 100%;
+  width: 100%;
+  scroll-padding-top: 80px;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-charcoal);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+  max-width: 100%;
+  width: 100%;
+  position: relative;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+  max-width: 100%;
+  width: 100%;
+}
+
+/* Typography Utilities */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  color: var(--color-charcoal);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+h1 {
+  font-family: var(--font-h1);
+  font-size: clamp(1.85rem, 3.4vw, 2.75rem);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+h2 {
+  font-family: var(--font-h2);
+  font-size: clamp(1.45rem, 2.5vw, 2.15rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+h3 {
+  font-family: var(--font-h2);
+  font-size: clamp(1.2rem, 1.8vw, 1.55rem);
+  font-weight: 600;
+}
+
+p {
+  color: rgba(28, 23, 19, 0.85);
+  font-family: var(--font-body);
+  font-weight: 400;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+  transition: var(--transition-smooth);
+}
+
+button {
+  font-family: var(--font-body);
+  cursor: pointer;
+  border: none;
+  outline: none;
+  transition: var(--transition-smooth);
+}
+
+/* Image styling */
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Luxury button with brown border requirement */
+.btn-primary-luxury {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-charcoal);
+  color: var(--color-bg);
+  padding: 14px 32px;
+  font-size: 0.82rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  font-weight: 600;
+  font-family: var(--font-body);
+  /* Required: Brown shade color (#7F6F60) for button border */
+  border: 1.5px solid var(--color-brown-border);
+  box-shadow: 0 4px 15px rgba(28, 23, 19, 0.1);
+  position: relative;
+  overflow: hidden;
+  transition: var(--transition-smooth);
+  white-space: nowrap;
+  text-align: center;
+}
+
+.btn-primary-luxury:hover {
+  background-color: #2e2620;
+  border-color: var(--color-gold);
+  color: var(--color-gold-light);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(28, 23, 19, 0.15);
+}
+
+.btn-secondary-luxury {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #FFFFFF;
+  color: var(--color-charcoal);
+  padding: 13px 28px;
+  font-size: 0.8rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-weight: 600;
+  font-family: var(--font-body);
+  border: 1.5px solid var(--color-brown-border);
+  transition: var(--transition-smooth);
+  white-space: nowrap;
+  text-align: center;
+}
+
+.btn-secondary-luxury:hover {
+  background-color: var(--color-charcoal);
+  color: var(--color-bg);
+  border-color: var(--color-charcoal);
+  transform: translateY(-2px);
+}
+
+/* Container */
+.container {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
