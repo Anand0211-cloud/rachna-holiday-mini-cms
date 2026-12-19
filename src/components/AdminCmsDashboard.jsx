@@ -5,6 +5,8 @@ import {
   BACKGROUND_OPTIONS,
   SECTION_TYPE_LABELS,
   SECTION_TEMPLATES,
+  DEFAULT_SECTIONS,
+  DEFAULT_SITE_CONFIG,
   createNewSectionFromTemplate,
   duplicateSectionObject,
   generateSectionId
@@ -19,6 +21,7 @@ import {
   upsertSectionToSupabase,
   deleteSectionFromSupabase,
   reorderSectionsInSupabase,
+  replaceAllSectionsInSupabase,
   uploadCmsMediaToSupabase,
   fetchCmsMediaLibrary,
   deleteCmsMedia,
@@ -54,7 +57,10 @@ import {
   Download,
   X,
   Check,
-  FolderOpen
+  FolderOpen,
+  Undo2,
+  Redo2,
+  RotateCcw
 } from 'lucide-react';
 
 function OrientationWireframe({ orientation }) {
@@ -102,6 +108,25 @@ export default function AdminCmsDashboard({
   const [draftConfig, setDraftConfig] = useState(() => ({ ...siteConfig }));
   const [isConfigDirty, setIsConfigDirty] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+
+  // Undo / Redo History Stacks (max 30 snapshots)
+  const [historyPast, setHistoryPast] = useState([]);
+  const [historyFuture, setHistoryFuture] = useState([]);
+  const [historySyncing, setHistorySyncing] = useState(false);
+  const historyPastRef = useRef([]);
+  const historyFutureRef = useRef([]);
+  const lastHistoryPushRef = useRef({ label: '', time: 0 });
+  const selectedSectionIdRef = useRef(selectedSectionId);
+
+  useEffect(() => {
+    historyPastRef.current = historyPast;
+  }, [historyPast]);
+  useEffect(() => {
+    historyFutureRef.current = historyFuture;
+  }, [historyFuture]);
+  useEffect(() => {
+    selectedSectionIdRef.current = selectedSectionId;
+  }, [selectedSectionId]);
 
   // Refs to always hold latest drafts for auto-save & flush-on-exit
   const draftSectionRef = useRef(draftSection);
@@ -155,6 +180,152 @@ export default function AdminCmsDashboard({
       }, ms);
     }
   }, []);
+
+  // Push current state onto Undo stack before making a mutation
+  const pushHistorySnapshot = useCallback((label, { coalesce = false } = {}) => {
+    const now = Date.now();
+    if (
+      coalesce &&
+      lastHistoryPushRef.current.label === label &&
+      now - lastHistoryPushRef.current.time < 1200
+    ) {
+      return;
+    }
+    lastHistoryPushRef.current = { label, time: now };
+
+    const snapshot = {
+      sections: JSON.parse(JSON.stringify(sectionsRef.current || [])),
+      siteConfig: JSON.parse(JSON.stringify(draftConfigRef.current || {})),
+      selectedSectionId: selectedSectionIdRef.current,
+      label
+    };
+    const nextPast = [...historyPastRef.current.slice(-29), snapshot];
+    historyPastRef.current = nextPast;
+    setHistoryPast(nextPast);
+    historyFutureRef.current = [];
+    setHistoryFuture([]);
+  }, []);
+
+  const applyHistorySnapshot = useCallback(async (snapshot, verb) => {
+    if (sectionTimerRef.current) {
+      clearTimeout(sectionTimerRef.current);
+      sectionTimerRef.current = null;
+    }
+    if (configTimerRef.current) {
+      clearTimeout(configTimerRef.current);
+      configTimerRef.current = null;
+    }
+
+    setHistorySyncing(true);
+    const restoredSections = JSON.parse(JSON.stringify(snapshot.sections || []));
+    const restoredConfig = JSON.parse(JSON.stringify(snapshot.siteConfig || {}));
+    const nextSelected =
+      restoredSections.find((s) => s.id === snapshot.selectedSectionId)?.id ||
+      restoredSections[0]?.id ||
+      null;
+    const nextDraft = nextSelected
+      ? JSON.parse(JSON.stringify(restoredSections.find((s) => s.id === nextSelected)))
+      : null;
+
+    sectionsRef.current = restoredSections;
+    draftConfigRef.current = restoredConfig;
+    draftSectionRef.current = nextDraft;
+    selectedSectionIdRef.current = nextSelected;
+
+    onSectionsChange(restoredSections);
+    onSiteConfigChange(restoredConfig);
+    setDraftConfig(restoredConfig);
+    setSelectedSectionId(nextSelected);
+    setDraftSection(nextDraft);
+    setIsDirty(false);
+    isDirtyRef.current = false;
+    setIsConfigDirty(false);
+    isConfigDirtyRef.current = false;
+
+    const [secRes, cfgRes] = await Promise.all([
+      replaceAllSectionsInSupabase(restoredSections),
+      saveSiteConfigToSupabase(restoredConfig)
+    ]);
+    setHistorySyncing(false);
+
+    if (secRes.success && cfgRes.success) {
+      setLastSavedText(`${verb} at ${new Date().toLocaleTimeString()}`);
+      flashNotice('success', `${verb}: ${snapshot.label} (synced to Supabase)`);
+    } else {
+      const errMsg = (!secRes.success && secRes.error) || (!cfgRes.success && cfgRes.error) || 'Sync error';
+      flashNotice('error', `${verb} locally, but Supabase sync failed: ${errMsg}`, 0);
+    }
+  }, [onSectionsChange, onSiteConfigChange, flashNotice]);
+
+  const handleUndo = useCallback(async () => {
+    const past = historyPastRef.current;
+    if (!past.length || historySyncing) return;
+
+    const target = past[past.length - 1];
+    const currentSnapshot = {
+      sections: JSON.parse(JSON.stringify(sectionsRef.current || [])),
+      siteConfig: JSON.parse(JSON.stringify(draftConfigRef.current || {})),
+      selectedSectionId: selectedSectionIdRef.current,
+      label: target.label
+    };
+
+    const nextPast = past.slice(0, -1);
+    const nextFuture = [currentSnapshot, ...historyFutureRef.current.slice(0, 29)];
+    historyPastRef.current = nextPast;
+    historyFutureRef.current = nextFuture;
+    setHistoryPast(nextPast);
+    setHistoryFuture(nextFuture);
+
+    await applyHistorySnapshot(target, 'Undid');
+  }, [historySyncing, applyHistorySnapshot]);
+
+  const handleRedo = useCallback(async () => {
+    const future = historyFutureRef.current;
+    if (!future.length || historySyncing) return;
+
+    const target = future[0];
+    const currentSnapshot = {
+      sections: JSON.parse(JSON.stringify(sectionsRef.current || [])),
+      siteConfig: JSON.parse(JSON.stringify(draftConfigRef.current || {})),
+      selectedSectionId: selectedSectionIdRef.current,
+      label: target.label
+    };
+
+    const nextFuture = future.slice(1);
+    const nextPast = [...historyPastRef.current.slice(-29), currentSnapshot];
+    historyFutureRef.current = nextFuture;
+    historyPastRef.current = nextPast;
+    setHistoryFuture(nextFuture);
+    setHistoryPast(nextPast);
+
+    await applyHistorySnapshot(target, 'Redid');
+  }, [historySyncing, applyHistorySnapshot]);
+
+  // Keyboard shortcuts: Ctrl+Z / Cmd+Z (Undo) and Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y (Redo)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const onKeyDown = (e) => {
+      const active = document.activeElement;
+      const tag = active?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || active?.isContentEditable) {
+        return; // Let native text-field Undo work while actively typing
+      }
+      const key = (e.key || '').toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && key === 'z') {
+        if (historyPastRef.current.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if ((e.metaKey || e.ctrlKey) && ((e.shiftKey && key === 'z') || key === 'y')) {
+        if (historyFutureRef.current.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAuthenticated, handleUndo, handleRedo]);
 
   // Keep draftConfig synced when remote config loads (only when no local unsaved edits)
   useEffect(() => {
@@ -354,6 +525,7 @@ export default function AdminCmsDashboard({
   const updateDraftField = (key, value, { saveNow = false } = {}) => {
     const base = draftSectionRef.current;
     if (!base) return;
+    pushHistorySnapshot(`edit "${base.title}"`, { coalesce: !saveNow });
     const next = { ...base, [key]: value };
     draftSectionRef.current = next;
     setDraftSection(next);
@@ -368,6 +540,7 @@ export default function AdminCmsDashboard({
   const updateDraftContent = (key, value, { saveNow = false } = {}) => {
     const base = draftSectionRef.current;
     if (!base) return;
+    pushHistorySnapshot(`edit "${base.title}"`, { coalesce: !saveNow });
     const nextContent = {
       ...(base.content || {}),
       [key]: value
@@ -387,6 +560,7 @@ export default function AdminCmsDashboard({
   };
 
   const updateDraftConfigField = (patch) => {
+    pushHistorySnapshot('edit Global Settings', { coalesce: true });
     const next = { ...draftConfigRef.current, ...patch };
     draftConfigRef.current = next;
     setDraftConfig(next);
@@ -394,8 +568,80 @@ export default function AdminCmsDashboard({
     isConfigDirtyRef.current = true;
   };
 
+  // Restore a single default section to its original Supabase WebP content & orientation
+  const handleRestoreSectionDefault = async (section) => {
+    const def = DEFAULT_SECTIONS.find((d) => d.id === section?.id);
+    if (!def) return;
+    if (!window.confirm(`Restore "${def.title}" back to its default text, layout, links, and WebP images? (You can Undo this afterwards.)`)) {
+      return;
+    }
+    pushHistorySnapshot(`restore "${def.title}"`);
+    const restored = {
+      ...JSON.parse(JSON.stringify(def)),
+      sort_order: typeof section.sort_order === 'number' ? section.sort_order : def.sort_order
+    };
+    draftSectionRef.current = restored;
+    setDraftSection(restored);
+    onSectionsChange(sectionsRef.current.map((s) => (s.id === restored.id ? restored : s)));
+    const ok = await handleSaveSection(restored, { silentSuccess: true });
+    if (ok) {
+      flashNotice('success', `Restored "${def.title}" to default & saved to Supabase! (Click Undo to revert.)`);
+    }
+  };
+
+  // Restore global header, footer, popup, SEO & terms to defaults
+  const handleRestoreGlobalDefaults = async () => {
+    if (!window.confirm('Restore Header, Footer, Announcement Bar, Newsletter Popup, and SEO settings to default? (You can Undo this afterwards.)')) {
+      return;
+    }
+    pushHistorySnapshot('restore Global Settings');
+    const restored = JSON.parse(JSON.stringify(DEFAULT_SITE_CONFIG));
+    draftConfigRef.current = restored;
+    setDraftConfig(restored);
+    const ok = await persistGlobalConfig(restored, { silentSuccess: true });
+    if (ok) {
+      flashNotice('success', 'Restored Global Settings to defaults & saved to Supabase!');
+    }
+  };
+
+  // Restore entire page (all 8 default sections + global config) to defaults
+  const handleRestoreAllDefaults = async () => {
+    if (!window.confirm('Restore ALL 8 page sections and global settings back to factory defaults? Custom added/duplicated sections will be removed. (You can click Undo afterwards.)')) {
+      return;
+    }
+    pushHistorySnapshot('restore all defaults');
+    const restoredSections = JSON.parse(JSON.stringify(DEFAULT_SECTIONS));
+    const restoredConfig = JSON.parse(JSON.stringify(DEFAULT_SITE_CONFIG));
+
+    setSeedingDb(true);
+    const [secRes, cfgRes] = await Promise.all([
+      replaceAllSectionsInSupabase(restoredSections),
+      saveSiteConfigToSupabase(restoredConfig)
+    ]);
+    setSeedingDb(false);
+
+    if (secRes.success && cfgRes.success) {
+      sectionsRef.current = restoredSections;
+      draftConfigRef.current = restoredConfig;
+      onSectionsChange(restoredSections);
+      onSiteConfigChange(restoredConfig);
+      setDraftConfig(restoredConfig);
+      setSelectedSectionId(restoredSections[0].id);
+      setDraftSection(JSON.parse(JSON.stringify(restoredSections[0])));
+      setIsDirty(false);
+      isDirtyRef.current = false;
+      setIsConfigDirty(false);
+      isConfigDirtyRef.current = false;
+      await runDbCheck();
+      flashNotice('success', 'Restored entire page to factory defaults & synced to Supabase!');
+    } else {
+      flashNotice('error', `Restore failed: ${secRes.error || cfgRes.error}`, 0);
+    }
+  };
+
   // Add new section (with any of the 4 orientations or templates)
   const handleAddSection = async (templateKey) => {
+    pushHistorySnapshot('add new section');
     const newSec = createNewSectionFromTemplate(templateKey, sections.length);
     setShowAddModal(false);
     setSavingSection(true);
@@ -424,6 +670,7 @@ export default function AdminCmsDashboard({
 
   // Duplicate any section
   const handleDuplicateSection = async (section) => {
+    pushHistorySnapshot(`duplicate "${section.title}"`);
     const idx = sections.findIndex((s) => s.id === section.id);
     const cloned = duplicateSectionObject(section, idx + 1);
     const nextList = [...sections];
@@ -454,6 +701,7 @@ export default function AdminCmsDashboard({
     if (!window.confirm(`Delete section "${section.title}"? This removes it from the live page.`)) {
       return;
     }
+    pushHistorySnapshot(`delete "${section.title}"`);
     const nextList = sections
       .filter((s) => s.id !== section.id)
       .map((s, i) => ({ ...s, sort_order: i }));
@@ -476,6 +724,7 @@ export default function AdminCmsDashboard({
     const idx = sections.findIndex((s) => s.id === sectionId);
     const swapIdx = idx + direction;
     if (idx < 0 || swapIdx < 0 || swapIdx >= sections.length) return;
+    pushHistorySnapshot('reorder sections');
 
     const nextList = [...sections];
     const [moved] = nextList.splice(idx, 1);
@@ -497,6 +746,7 @@ export default function AdminCmsDashboard({
 
   // Toggle visibility
   const handleToggleVisibility = async (section) => {
+    pushHistorySnapshot(`toggle visibility of "${section.title}"`);
     const updated = { ...section, is_visible: section.is_visible === false ? true : false };
     const nextList = sections.map((s) => (s.id === updated.id ? updated : s));
     onSectionsChange(nextList);
@@ -553,6 +803,7 @@ export default function AdminCmsDashboard({
     const base = draftSectionRef.current;
 
     if (target.kind === 'section_image' && base) {
+      pushHistorySnapshot(`change image in "${base.title}"`);
       const prevDesktop = base.content?.image_desktop || '';
       const prevMobile = base.content?.image_mobile || '';
       const nextContent = {
@@ -803,6 +1054,26 @@ export default function AdminCmsDashboard({
         </div>
 
         <div className="admin-nav-actions">
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={historyPast.length === 0 || historySyncing}
+            className="admin-nav-btn"
+            title="Undo last change (Ctrl+Z / Cmd+Z)"
+          >
+            <Undo2 size={13} />
+            Undo{historyPast.length > 0 ? ` (${historyPast.length})` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={historyFuture.length === 0 || historySyncing}
+            className="admin-nav-btn"
+            title="Redo (Ctrl+Shift+Z / Cmd+Shift+Z)"
+          >
+            <Redo2 size={13} />
+            Redo
+          </button>
           <button type="button" onClick={onRefreshData} className="admin-nav-btn" title="Refresh from Supabase">
             <RefreshCw size={13} />
             Sync
@@ -1011,6 +1282,18 @@ export default function AdminCmsDashboard({
                     );
                   })}
                 </div>
+                <div className="cms-panel-footer">
+                  <button
+                    type="button"
+                    className="btn-secondary-luxury cms-sm-btn"
+                    onClick={handleRestoreAllDefaults}
+                    disabled={seedingDb}
+                    title="Reset all 8 sections and global settings back to factory defaults"
+                  >
+                    <RotateCcw size={13} />
+                    Restore All Defaults
+                  </button>
+                </div>
               </div>
 
               {/* Right Column: Section Inspector / Editor */}
@@ -1034,6 +1317,17 @@ export default function AdminCmsDashboard({
                         />
                       </div>
                       <div className="cms-editor-header-btns">
+                        {DEFAULT_SECTIONS.some((d) => d.id === draftSection.id) && (
+                          <button
+                            type="button"
+                            className="btn-secondary-luxury cms-sm-btn"
+                            onClick={() => handleRestoreSectionDefault(draftSection)}
+                            title="Restore this section to its original default text, orientation, links, and WebP images"
+                          >
+                            <RotateCcw size={13} />
+                            Restore Default
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn-secondary-luxury cms-sm-btn"
@@ -1911,10 +2205,20 @@ export default function AdminCmsDashboard({
                   <h2>Header, Footer, Popup &amp; SEO Settings</h2>
                   <p>Stored centrally in Supabase table <code>holiday_cms_site_config</code>.</p>
                 </div>
-                <button type="submit" disabled={savingConfig} className="btn-primary-luxury cms-sm-btn">
-                  <Save size={14} />
-                  {savingConfig ? 'Saving...' : 'Save Global Settings'}
-                </button>
+                <div className="admin-header-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary-luxury cms-sm-btn"
+                    onClick={handleRestoreGlobalDefaults}
+                  >
+                    <RotateCcw size={13} />
+                    Restore Defaults
+                  </button>
+                  <button type="submit" disabled={savingConfig} className="btn-primary-luxury cms-sm-btn">
+                    <Save size={14} />
+                    {savingConfig ? 'Saving...' : 'Save Global Settings'}
+                  </button>
+                </div>
               </div>
 
               <div className="cms-card">
@@ -2353,6 +2657,10 @@ export default function AdminCmsDashboard({
                   <button type="button" className="btn-secondary-luxury cms-sm-btn" onClick={runDbCheck} disabled={checkingDb}>
                     <RefreshCw size={13} className={checkingDb ? 'spin' : ''} />
                     Re-check Tables
+                  </button>
+                  <button type="button" className="btn-secondary-luxury cms-sm-btn" onClick={handleRestoreAllDefaults} disabled={seedingDb}>
+                    <RotateCcw size={13} />
+                    Restore All Defaults
                   </button>
                   <button type="button" className="btn-primary-luxury cms-sm-btn" onClick={handleSeedDefaults} disabled={seedingDb}>
                     <Database size={13} />

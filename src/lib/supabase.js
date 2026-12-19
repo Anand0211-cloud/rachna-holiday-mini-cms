@@ -344,6 +344,60 @@ export async function reorderSectionsInSupabase(sections) {
 }
 
 /**
+ * Replace all sections for a page in Supabase (removes orphan rows and upserts the provided list).
+ * Used by Undo/Redo and Restore All Defaults so Supabase matches exactly.
+ */
+export async function replaceAllSectionsInSupabase(sections, pageSlug = PAGE_SLUG) {
+  try {
+    const normalized = sections.map((sec, idx) => ({
+      id: sec.id,
+      page_slug: sec.page_slug || pageSlug,
+      section_type: sec.section_type,
+      title: sec.title,
+      orientation: sec.orientation || 'image-left',
+      sort_order: idx,
+      is_visible: sec.is_visible !== false,
+      background_style: sec.background_style || 'cream',
+      content: sec.content || {},
+      updated_at: new Date().toISOString()
+    }));
+
+    const { data: existingRows, error: fetchErr } = await supabase
+      .from(TABLES.SECTIONS)
+      .select('id')
+      .eq('page_slug', pageSlug);
+
+    if (fetchErr) throw fetchErr;
+
+    const keepIds = new Set(normalized.map((s) => s.id));
+    const orphanIds = (existingRows || []).map((r) => r.id).filter((id) => !keepIds.has(id));
+
+    if (orphanIds.length > 0) {
+      const { error: delErr } = await supabase
+        .from(TABLES.SECTIONS)
+        .delete()
+        .in('id', orphanIds);
+      if (delErr) throw delErr;
+    }
+
+    if (normalized.length > 0) {
+      const { error: upsertErr } = await supabase
+        .from(TABLES.SECTIONS)
+        .upsert(normalized, { onConflict: 'id' });
+      if (upsertErr) throw upsertErr;
+    }
+
+    return { success: true, sections: normalized };
+  } catch (error) {
+    return {
+      success: false,
+      needsSetup: isTableMissingError(error),
+      error: error.message || 'Failed to sync restored sections to Supabase.'
+    };
+  }
+}
+
+/**
  * Convert an uploaded image file to optimized WebP in the browser before uploading to Supabase Storage.
  * Keeps SVGs intact as vector files and never upscales smaller images.
  */

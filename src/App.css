@@ -7806,6 +7806,22 @@ picture {
   flex-shrink: 0;
 }
 
+.cms-admin-root .admin-nav-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.cms-panel-footer {
+  padding: 12px 14px;
+  border-top: 1px solid #EFECE6;
+  background: #FAF8F5;
+}
+
+.cms-panel-footer .btn-secondary-luxury {
+  width: 100%;
+  justify-content: center;
+}
+
 .cms-admin-root .admin-brand-area {
   flex-wrap: wrap;
   gap: 10px;
