@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import setupSqlRaw from '../../supabase/HOLIDAY_CMS_SETUP.sql?raw';
+import { normalizeCtaUrl } from './SectionRenderer';
 import {
   ORIENTATION_OPTIONS,
   BACKGROUND_OPTIONS,
@@ -1452,6 +1453,11 @@ export default function AdminCmsDashboard({
                             value={content.cta_url || ''}
                             onChange={(e) => updateDraftContent('cta_url', e.target.value)}
                           />
+                          {content.cta_url && (
+                            <span style={{ display: 'block', fontSize: '0.72rem', color: '#6E645D', marginTop: '4px', wordBreak: 'break-all' }}>
+                              Opens: <code>{normalizeCtaUrl(content.cta_url)}</code>
+                            </span>
+                          )}
                         </div>
                         <div className="cms-field">
                           <label>Button Style</label>
@@ -2319,6 +2325,11 @@ export default function AdminCmsDashboard({
                         value={draftConfig.header_cta_url || ''}
                         onChange={(e) => updateDraftConfigField({ header_cta_url: e.target.value })}
                       />
+                      {draftConfig.header_cta_url && (
+                        <span style={{ display: 'block', fontSize: '0.72rem', color: '#6E645D', marginTop: '4px', wordBreak: 'break-all' }}>
+                          Opens: <code>{normalizeCtaUrl(draftConfig.header_cta_url)}</code>
+                        </span>
+                      )}
                     </div>
                     <label className="cms-toggle-row">
                       <input

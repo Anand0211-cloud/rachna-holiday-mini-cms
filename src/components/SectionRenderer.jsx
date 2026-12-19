@@ -2,6 +2,26 @@ import React from 'react';
 import { MapPin } from 'lucide-react';
 
 /**
+ * Normalize CMS button/social URLs so external links entered without `https://`
+ * (e.g. `honeybook.com/book`, `www.example.com`, `/example.com`) always open
+ * directly instead of resolving relative to this website's path.
+ */
+export function normalizeCtaUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '#';
+  if (trimmed.startsWith('#')) return trimmed;
+  if (/^(https?:\/\/|mailto:|tel:|sms:)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return `mailto:${trimmed}`;
+  // Strip accidental leading slash on domain names like `/example.com/...`
+  if (/^\/([a-z0-9-]+\.)+[a-z]{2,}(\/|$|\?|#)/i.test(trimmed)) {
+    return `https://${trimmed.slice(1)}`;
+  }
+  if (trimmed.startsWith('/')) return trimmed;
+  return `https://${trimmed}`;
+}
+
+/**
  * Reusable editable CTA link button.
  * Supports internal #anchors (smooth scroll), mailto:, tel:, and external URLs.
  */
@@ -14,7 +34,7 @@ export function CmsCtaButton({
   fullWidth = false
 }) {
   if (!label || !label.trim()) return null;
-  const href = (url || '#').trim();
+  const href = normalizeCtaUrl(url);
   const isHash = href.startsWith('#') && href.length > 1;
   const btnClass = styleType === 'secondary' ? 'btn-secondary-luxury' : 'btn-primary-luxury';
 

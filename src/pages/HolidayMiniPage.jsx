@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import '../App.css';
 import { DEFAULT_SITE_CONFIG, DEFAULT_SECTIONS, PAGE_SLUG } from '../data/defaultCmsContent';
 import { fetchCmsPageData, subscribeHolidayNewsletter } from '../lib/supabase';
-import SectionRenderer, { CmsCtaButton } from '../components/SectionRenderer';
+import SectionRenderer, { CmsCtaButton, normalizeCtaUrl } from '../components/SectionRenderer';
 import AdminCmsDashboard from '../components/AdminCmsDashboard';
 
 const InstagramIcon = ({ size = 20 }) => (
@@ -234,7 +234,7 @@ export default function HolidayMiniPage() {
           <div className="footer-social-links">
             {siteConfig.instagram_url && (
               <a
-                href={siteConfig.instagram_url}
+                href={normalizeCtaUrl(siteConfig.instagram_url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="social-icon-btn"
@@ -245,7 +245,7 @@ export default function HolidayMiniPage() {
             )}
             {siteConfig.facebook_url && (
               <a
-                href={siteConfig.facebook_url}
+                href={normalizeCtaUrl(siteConfig.facebook_url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="social-icon-btn"
