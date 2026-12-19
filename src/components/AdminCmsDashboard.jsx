@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import setupSqlRaw from '../../supabase/HOLIDAY_CMS_SETUP.sql?raw';
 import {
   ORIENTATION_OPTIONS,
@@ -96,10 +96,37 @@ export default function AdminCmsDashboard({
   const [savingSection, setSavingSection] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [uploadingSlot, setUploadingSlot] = useState('');
+  const [lastSavedText, setLastSavedText] = useState('');
 
   // Global settings state
   const [draftConfig, setDraftConfig] = useState(() => ({ ...siteConfig }));
+  const [isConfigDirty, setIsConfigDirty] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+
+  // Refs to always hold latest drafts for auto-save & flush-on-exit
+  const draftSectionRef = useRef(draftSection);
+  const draftConfigRef = useRef(draftConfig);
+  const isDirtyRef = useRef(isDirty);
+  const isConfigDirtyRef = useRef(isConfigDirty);
+  const sectionTimerRef = useRef(null);
+  const configTimerRef = useRef(null);
+  const sectionsRef = useRef(sections);
+
+  useEffect(() => {
+    draftSectionRef.current = draftSection;
+  }, [draftSection]);
+  useEffect(() => {
+    draftConfigRef.current = draftConfig;
+  }, [draftConfig]);
+  useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
+  useEffect(() => {
+    isConfigDirtyRef.current = isConfigDirty;
+  }, [isConfigDirty]);
+  useEffect(() => {
+    sectionsRef.current = sections;
+  }, [sections]);
 
   // Media Library state
   const [mediaItems, setMediaItems] = useState([]);
@@ -119,21 +146,24 @@ export default function AdminCmsDashboard({
   const [seedingDb, setSeedingDb] = useState(false);
   const [sqlCopied, setSqlCopied] = useState(false);
 
-  const flashNotice = useCallback((type, text, duration = 4500) => {
+  const flashNotice = useCallback((type, text, duration) => {
+    const ms = duration !== undefined ? duration : type === 'error' ? 0 : 4500;
     setNotice({ type, text });
-    if (duration > 0) {
+    if (ms > 0) {
       setTimeout(() => {
         setNotice((curr) => (curr.text === text ? { type: '', text: '' } : curr));
-      }, duration);
+      }, ms);
     }
   }, []);
 
-  // Keep draftConfig synced when remote config loads
+  // Keep draftConfig synced when remote config loads (only when no local unsaved edits)
   useEffect(() => {
-    setDraftConfig({ ...siteConfig });
+    if (!isConfigDirtyRef.current) {
+      setDraftConfig({ ...siteConfig });
+    }
   }, [siteConfig]);
 
-  // Ensure a valid section is selected
+  // Keep draftSection synced with latest Supabase rows whenever there are no local unsaved edits
   useEffect(() => {
     if (!sections.length) {
       setSelectedSectionId(null);
@@ -145,6 +175,9 @@ export default function AdminCmsDashboard({
       setSelectedSectionId(sections[0].id);
       setDraftSection(JSON.parse(JSON.stringify(sections[0])));
       setIsDirty(false);
+      isDirtyRef.current = false;
+    } else if (!isDirtyRef.current && JSON.stringify(found) !== JSON.stringify(draftSectionRef.current)) {
+      setDraftSection(JSON.parse(JSON.stringify(found)));
     }
   }, [sections, selectedSectionId]);
 
@@ -200,65 +233,165 @@ export default function AdminCmsDashboard({
     setIsAuthenticated(false);
   };
 
-  // Select section in Page Builder
-  const selectSection = (section) => {
-    if (isDirty && selectedSectionId && selectedSectionId !== section.id) {
-      if (!window.confirm('You have unsaved changes in the current section. Switch without saving?')) {
-        return;
-      }
+  // Save current section directly to Supabase (returns boolean success)
+  const handleSaveSection = useCallback(async (overrideSection = null, { silentSuccess = false } = {}) => {
+    if (sectionTimerRef.current) {
+      clearTimeout(sectionTimerRef.current);
+      sectionTimerRef.current = null;
     }
-    setSelectedSectionId(section.id);
-    setDraftSection(JSON.parse(JSON.stringify(section)));
-    setIsDirty(false);
-  };
-
-  const updateDraftField = (key, value) => {
-    setDraftSection((prev) => {
-      if (!prev) return prev;
-      return { ...prev, [key]: value };
-    });
-    setIsDirty(true);
-  };
-
-  const updateDraftContent = (key, value) => {
-    setDraftSection((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        content: {
-          ...(prev.content || {}),
-          [key]: value
-        }
-      };
-    });
-    setIsDirty(true);
-  };
-
-  // Save current section directly to Supabase
-  const handleSaveSection = async (overrideSection = null) => {
-    const target = overrideSection || draftSection;
-    if (!target) return;
+    const target = overrideSection || draftSectionRef.current;
+    if (!target) return true;
     setSavingSection(true);
     const res = await upsertSectionToSupabase(target);
     setSavingSection(false);
 
     if (res.success) {
       const saved = res.section || target;
-      const nextList = sections.map((s) => (s.id === saved.id ? saved : s));
+      const nextList = sectionsRef.current.map((s) => (s.id === saved.id ? saved : s));
       onSectionsChange(nextList);
-      setDraftSection(JSON.parse(JSON.stringify(saved)));
+      // Only overwrite draft if user hasn't typed newer changes during save
+      if (draftSectionRef.current?.id === saved.id && overrideSection) {
+        setDraftSection(JSON.parse(JSON.stringify(saved)));
+      }
       setIsDirty(false);
-      flashNotice('success', `Saved "${saved.title}" to Supabase!`);
+      isDirtyRef.current = false;
+      setLastSavedText(`Saved "${saved.title}" at ${new Date().toLocaleTimeString()}`);
+      if (!silentSuccess) {
+        flashNotice('success', `Saved "${saved.title}" to Supabase!`);
+      }
+      return true;
     } else {
       flashNotice(
         'error',
         res.needsSetup
           ? 'Supabase CMS tables are not created yet. Open the "Supabase Setup" tab and run HOLIDAY_CMS_SETUP.sql once.'
-          : `Save failed: ${res.error}`,
-        7000
+          : `Save to Supabase failed: ${res.error}`,
+        0
       );
       if (res.needsSetup) setActiveTab('setup');
+      return false;
     }
+  }, [onSectionsChange, flashNotice]);
+
+  // Global config save helper
+  const persistGlobalConfig = useCallback(async (overrideConfig = null, { silentSuccess = false } = {}) => {
+    if (configTimerRef.current) {
+      clearTimeout(configTimerRef.current);
+      configTimerRef.current = null;
+    }
+    const target = overrideConfig || draftConfigRef.current;
+    setSavingConfig(true);
+    const res = await saveSiteConfigToSupabase(target);
+    setSavingConfig(false);
+    if (res.success) {
+      onSiteConfigChange(target);
+      setIsConfigDirty(false);
+      isConfigDirtyRef.current = false;
+      setLastSavedText(`Global settings saved at ${new Date().toLocaleTimeString()}`);
+      if (!silentSuccess) {
+        flashNotice('success', 'Global site settings saved to Supabase!');
+      }
+      return true;
+    } else {
+      flashNotice(
+        'error',
+        res.needsSetup
+          ? 'Supabase CMS tables are not created yet. Run HOLIDAY_CMS_SETUP.sql in the Supabase Setup tab.'
+          : `Save failed: ${res.error}`,
+        0
+      );
+      if (res.needsSetup) setActiveTab('setup');
+      return false;
+    }
+  }, [onSiteConfigChange, flashNotice]);
+
+  // Debounced auto-save for text edits inside active section
+  useEffect(() => {
+    if (!isAuthenticated || !isDirty || !draftSection) return;
+    if (sectionTimerRef.current) clearTimeout(sectionTimerRef.current);
+    sectionTimerRef.current = setTimeout(() => {
+      handleSaveSection(draftSectionRef.current, { silentSuccess: true });
+    }, 700);
+    return () => {
+      if (sectionTimerRef.current) clearTimeout(sectionTimerRef.current);
+    };
+  }, [isAuthenticated, isDirty, draftSection, handleSaveSection]);
+
+  // Debounced auto-save for global settings edits
+  useEffect(() => {
+    if (!isAuthenticated || !isConfigDirty) return;
+    if (configTimerRef.current) clearTimeout(configTimerRef.current);
+    configTimerRef.current = setTimeout(() => {
+      persistGlobalConfig(draftConfigRef.current, { silentSuccess: true });
+    }, 700);
+    return () => {
+      if (configTimerRef.current) clearTimeout(configTimerRef.current);
+    };
+  }, [isAuthenticated, isConfigDirty, draftConfig, persistGlobalConfig]);
+
+  // Flush any pending edits before leaving /admin for the live site
+  const handleViewLiveSite = async () => {
+    if (isDirtyRef.current && draftSectionRef.current) {
+      await handleSaveSection(draftSectionRef.current, { silentSuccess: true });
+    }
+    if (isConfigDirtyRef.current) {
+      await persistGlobalConfig(draftConfigRef.current, { silentSuccess: true });
+    }
+    onCloseAdmin();
+  };
+
+  // Select section in Page Builder (auto-saves current section first if dirty)
+  const selectSection = async (section) => {
+    if (isDirtyRef.current && draftSectionRef.current && draftSectionRef.current.id !== section.id) {
+      await handleSaveSection(draftSectionRef.current, { silentSuccess: true });
+    }
+    setSelectedSectionId(section.id);
+    setDraftSection(JSON.parse(JSON.stringify(section)));
+    setIsDirty(false);
+    isDirtyRef.current = false;
+  };
+
+  const updateDraftField = (key, value, { saveNow = false } = {}) => {
+    const base = draftSectionRef.current;
+    if (!base) return;
+    const next = { ...base, [key]: value };
+    draftSectionRef.current = next;
+    setDraftSection(next);
+    setIsDirty(true);
+    isDirtyRef.current = true;
+    onSectionsChange(sectionsRef.current.map((s) => (s.id === next.id ? next : s)));
+    if (saveNow) {
+      handleSaveSection(next, { silentSuccess: false });
+    }
+  };
+
+  const updateDraftContent = (key, value, { saveNow = false } = {}) => {
+    const base = draftSectionRef.current;
+    if (!base) return;
+    const nextContent = {
+      ...(base.content || {}),
+      [key]: value
+    };
+    const next = {
+      ...base,
+      content: nextContent
+    };
+    draftSectionRef.current = next;
+    setDraftSection(next);
+    setIsDirty(true);
+    isDirtyRef.current = true;
+    onSectionsChange(sectionsRef.current.map((s) => (s.id === next.id ? next : s)));
+    if (saveNow) {
+      handleSaveSection(next, { silentSuccess: false });
+    }
+  };
+
+  const updateDraftConfigField = (patch) => {
+    const next = { ...draftConfigRef.current, ...patch };
+    draftConfigRef.current = next;
+    setDraftConfig(next);
+    setIsConfigDirty(true);
+    isConfigDirtyRef.current = true;
   };
 
   // Add new section (with any of the 4 orientations or templates)
@@ -382,7 +515,7 @@ export default function AdminCmsDashboard({
     }
   };
 
-  // Upload image directly to Supabase Storage and apply to target slot
+  // Upload image directly to Supabase Storage, apply to target, and SAVE IMMEDIATELY to Supabase DB
   const handleUploadImageForTarget = async (file, target) => {
     if (!file) return;
     const slotKey = JSON.stringify(target);
@@ -391,67 +524,102 @@ export default function AdminCmsDashboard({
     setUploadingSlot('');
 
     if (res.success && res.publicUrl) {
-      applyImageUrlToTarget(res.publicUrl, target);
       if (res.media) {
         setMediaItems((prev) => [res.media, ...prev]);
       }
-      flashNotice('success', 'Uploaded to Supabase Storage! Click "Save to Supabase" to publish changes.');
+      const saved = await applyImageUrlToTarget(res.publicUrl, target, { saveNow: true });
+      if (saved) {
+        flashNotice('success', 'Image uploaded to Supabase Storage & published live!');
+      }
     } else {
       flashNotice(
         'error',
         res.needsSetup
           ? 'Storage bucket "holiday-cms-media" is not ready yet. Run HOLIDAY_CMS_SETUP.sql in Supabase Setup tab.'
           : `Upload failed: ${res.error}`,
-        7000
+        0
       );
       if (res.needsSetup) setActiveTab('setup');
     }
   };
 
-  const applyImageUrlToTarget = (url, target) => {
-    if (!target) return;
-    if (target.kind === 'section_image') {
-      updateDraftContent(target.field, url);
-    } else if (target.kind === 'portfolio_item') {
-      const items = [...(draftSection?.content?.items || [])];
+  const applyImageUrlToTarget = async (url, target, { saveNow = false } = {}) => {
+    if (!target) return false;
+    const base = draftSectionRef.current;
+
+    if (target.kind === 'section_image' && base) {
+      const prevDesktop = base.content?.image_desktop || '';
+      const prevMobile = base.content?.image_mobile || '';
+      const nextContent = {
+        ...(base.content || {}),
+        [target.field]: url
+      };
+      // Automatically keep mobile image in sync when desktop image is updated
+      if (target.field === 'image_desktop' && (!prevMobile || prevMobile === prevDesktop)) {
+        nextContent.image_mobile = url;
+      }
+      const nextSection = { ...base, content: nextContent };
+      draftSectionRef.current = nextSection;
+      setDraftSection(nextSection);
+      setIsDirty(true);
+      isDirtyRef.current = true;
+      onSectionsChange(sectionsRef.current.map((s) => (s.id === nextSection.id ? nextSection : s)));
+      if (saveNow) {
+        return handleSaveSection(nextSection, { silentSuccess: true });
+      }
+      return true;
+    } else if (target.kind === 'portfolio_item' && base) {
+      const items = [...(base.content?.items || [])];
       if (items[target.index]) {
         items[target.index] = {
           ...items[target.index],
           [target.field]: url,
-          ...(target.field === 'desktop' && !items[target.index].mobile ? { mobile: url } : {})
+          ...(target.field === 'desktop' ? { mobile: url } : {})
         };
-        updateDraftContent('items', items);
+        const nextSection = { ...base, content: { ...(base.content || {}), items } };
+        draftSectionRef.current = nextSection;
+        setDraftSection(nextSection);
+        setIsDirty(true);
+        isDirtyRef.current = true;
+        onSectionsChange(sectionsRef.current.map((s) => (s.id === nextSection.id ? nextSection : s)));
+        if (saveNow) {
+          return handleSaveSection(nextSection, { silentSuccess: true });
+        }
       }
-    } else if (target.kind === 'testimonial_item') {
-      const list = [...(draftSection?.content?.testimonials || [])];
+      return true;
+    } else if (target.kind === 'testimonial_item' && base) {
+      const list = [...(base.content?.testimonials || [])];
       if (list[target.index]) {
         list[target.index] = { ...list[target.index], image: url };
-        updateDraftContent('testimonials', list);
+        const nextSection = { ...base, content: { ...(base.content || {}), testimonials: list } };
+        draftSectionRef.current = nextSection;
+        setDraftSection(nextSection);
+        setIsDirty(true);
+        isDirtyRef.current = true;
+        onSectionsChange(sectionsRef.current.map((s) => (s.id === nextSection.id ? nextSection : s)));
+        if (saveNow) {
+          return handleSaveSection(nextSection, { silentSuccess: true });
+        }
       }
+      return true;
     } else if (target.kind === 'global_logo') {
-      setDraftConfig((prev) => ({ ...prev, logo_url: url }));
+      const nextCfg = { ...draftConfigRef.current, logo_url: url };
+      draftConfigRef.current = nextCfg;
+      setDraftConfig(nextCfg);
+      setIsConfigDirty(true);
+      isConfigDirtyRef.current = true;
+      if (saveNow) {
+        return persistGlobalConfig(nextCfg, { silentSuccess: true });
+      }
+      return true;
     }
+    return false;
   };
 
-  // Global config save
+  // Global config save form submit handler
   const handleSaveGlobalConfig = async (e) => {
     if (e) e.preventDefault();
-    setSavingConfig(true);
-    const res = await saveSiteConfigToSupabase(draftConfig);
-    setSavingConfig(false);
-    if (res.success) {
-      onSiteConfigChange(draftConfig);
-      flashNotice('success', 'Global site settings saved to Supabase!');
-    } else {
-      flashNotice(
-        'error',
-        res.needsSetup
-          ? 'Supabase CMS tables are not created yet. Run HOLIDAY_CMS_SETUP.sql in the Supabase Setup tab.'
-          : `Save failed: ${res.error}`,
-        7000
-      );
-      if (res.needsSetup) setActiveTab('setup');
-    }
+    await persistGlobalConfig(draftConfigRef.current, { silentSuccess: false });
   };
 
   // Media Library standalone upload
@@ -634,7 +802,7 @@ export default function AdminCmsDashboard({
             <RefreshCw size={13} />
             Sync
           </button>
-          <button type="button" onClick={onCloseAdmin} className="admin-nav-btn">
+          <button type="button" onClick={handleViewLiveSite} className="admin-nav-btn">
             <ExternalLink size={13} />
             View Live Site
           </button>
@@ -903,7 +1071,7 @@ export default function AdminCmsDashboard({
                               key={opt.value}
                               type="button"
                               className={`cms-orientation-card ${draftSection.orientation === opt.value ? 'active' : ''}`}
-                              onClick={() => updateDraftField('orientation', opt.value)}
+                              onClick={() => updateDraftField('orientation', opt.value, { saveNow: true })}
                             >
                               <OrientationWireframe orientation={opt.value} />
                               <span className="cms-orientation-label">{opt.label}</span>
@@ -918,7 +1086,7 @@ export default function AdminCmsDashboard({
                           <label>Background Style</label>
                           <select
                             value={draftSection.background_style || 'cream'}
-                            onChange={(e) => updateDraftField('background_style', e.target.value)}
+                            onChange={(e) => updateDraftField('background_style', e.target.value, { saveNow: true })}
                           >
                             {BACKGROUND_OPTIONS.map((bg) => (
                               <option key={bg.value} value={bg.value}>
@@ -942,7 +1110,7 @@ export default function AdminCmsDashboard({
                             <input
                               type="checkbox"
                               checked={draftSection.is_visible !== false}
-                              onChange={(e) => updateDraftField('is_visible', e.target.checked)}
+                              onChange={(e) => updateDraftField('is_visible', e.target.checked, { saveNow: true })}
                             />
                             <span>{draftSection.is_visible !== false ? 'Published on site' : 'Hidden draft'}</span>
                           </label>
@@ -1360,8 +1528,16 @@ export default function AdminCmsDashboard({
                               type="button"
                               className="cms-link-btn is-danger"
                               onClick={() => {
-                                updateDraftContent('image_desktop', '');
-                                updateDraftContent('image_mobile', '');
+                                const base = draftSectionRef.current;
+                                if (!base) return;
+                                const next = {
+                                  ...base,
+                                  content: { ...(base.content || {}), image_desktop: '', image_mobile: '' }
+                                };
+                                draftSectionRef.current = next;
+                                setDraftSection(next);
+                                onSectionsChange(sectionsRef.current.map((s) => (s.id === next.id ? next : s)));
+                                handleSaveSection(next, { silentSuccess: false });
                               }}
                             >
                               Remove Image
@@ -1377,7 +1553,19 @@ export default function AdminCmsDashboard({
                             const isUploading = uploadingSlot === JSON.stringify(target);
                             return (
                               <div key={field} className="cms-image-box">
-                                <span className="cms-mini-label">{label}</span>
+                                <span className="cms-mini-label">
+                                  {label}
+                                  {field === 'image_mobile' && content.image_desktop && (
+                                    <button
+                                      type="button"
+                                      className="cms-link-btn"
+                                      style={{ marginLeft: '8px', textTransform: 'none' }}
+                                      onClick={() => applyImageUrlToTarget(content.image_desktop, target, { saveNow: true })}
+                                    >
+                                      Use Desktop
+                                    </button>
+                                  )}
+                                </span>
                                 <div className="cms-image-preview">
                                   {urlVal ? (
                                     <img src={urlVal} alt={label} />
@@ -1414,7 +1602,7 @@ export default function AdminCmsDashboard({
                                   className="cms-url-input"
                                   placeholder="Or paste Supabase / HTTPS image URL..."
                                   value={urlVal}
-                                  onChange={(e) => updateDraftContent(field, e.target.value)}
+                                  onChange={(e) => applyImageUrlToTarget(e.target.value, target, { saveNow: false })}
                                 />
                               </div>
                             );
@@ -1685,7 +1873,13 @@ export default function AdminCmsDashboard({
 
                     {/* Bottom Save Bar */}
                     <div className="cms-bottom-save-bar">
-                      <span>{isDirty ? 'Unsaved changes in this section' : 'All changes match current state'}</span>
+                      <span>
+                        {savingSection
+                          ? 'Saving to Supabase...'
+                          : isDirty
+                            ? 'Auto-saving changes to Supabase...'
+                            : lastSavedText || 'Synced with Supabase'}
+                      </span>
                       <button
                         type="button"
                         className="btn-primary-luxury cms-sm-btn"
@@ -1725,7 +1919,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="checkbox"
                       checked={Boolean(draftConfig.announcement_visible)}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, announcement_visible: e.target.checked })}
+                      onChange={(e) => updateDraftConfigField({ announcement_visible: e.target.checked })}
                     />
                     <span>Visible</span>
                   </label>
@@ -1735,7 +1929,7 @@ export default function AdminCmsDashboard({
                   <input
                     type="text"
                     value={draftConfig.announcement_text || ''}
-                    onChange={(e) => setDraftConfig({ ...draftConfig, announcement_text: e.target.value })}
+                    onChange={(e) => updateDraftConfigField({ announcement_text: e.target.value })}
                   />
                 </div>
               </div>
@@ -1747,7 +1941,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="checkbox"
                       checked={Boolean(draftConfig.header_cta_visible)}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, header_cta_visible: e.target.checked })}
+                      onChange={(e) => updateDraftConfigField({ header_cta_visible: e.target.checked })}
                     />
                     <span>Show Header Button</span>
                   </label>
@@ -1789,7 +1983,7 @@ export default function AdminCmsDashboard({
                       type="text"
                       className="cms-url-input"
                       value={draftConfig.logo_url || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, logo_url: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ logo_url: e.target.value })}
                     />
                   </div>
                   <div className="cms-field-stack">
@@ -1798,7 +1992,7 @@ export default function AdminCmsDashboard({
                       <input
                         type="text"
                         value={draftConfig.header_tagline || ''}
-                        onChange={(e) => setDraftConfig({ ...draftConfig, header_tagline: e.target.value })}
+                        onChange={(e) => updateDraftConfigField({ header_tagline: e.target.value })}
                       />
                     </div>
                     <div className="cms-field">
@@ -1806,7 +2000,7 @@ export default function AdminCmsDashboard({
                       <input
                         type="text"
                         value={draftConfig.header_cta_label || ''}
-                        onChange={(e) => setDraftConfig({ ...draftConfig, header_cta_label: e.target.value })}
+                        onChange={(e) => updateDraftConfigField({ header_cta_label: e.target.value })}
                       />
                     </div>
                     <div className="cms-field">
@@ -1814,14 +2008,14 @@ export default function AdminCmsDashboard({
                       <input
                         type="text"
                         value={draftConfig.header_cta_url || ''}
-                        onChange={(e) => setDraftConfig({ ...draftConfig, header_cta_url: e.target.value })}
+                        onChange={(e) => updateDraftConfigField({ header_cta_url: e.target.value })}
                       />
                     </div>
                     <label className="cms-toggle-row">
                       <input
                         type="checkbox"
                         checked={Boolean(draftConfig.header_cta_new_tab)}
-                        onChange={(e) => setDraftConfig({ ...draftConfig, header_cta_new_tab: e.target.checked })}
+                        onChange={(e) => updateDraftConfigField({ header_cta_new_tab: e.target.checked })}
                       />
                       <span>Open header button in new tab</span>
                     </label>
@@ -1839,7 +2033,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.footer_brand || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, footer_brand: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ footer_brand: e.target.value })}
                     />
                   </div>
                   <div className="cms-field">
@@ -1847,7 +2041,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.footer_subtitle || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, footer_subtitle: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ footer_subtitle: e.target.value })}
                     />
                   </div>
                   <div className="cms-field">
@@ -1855,7 +2049,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.instagram_url || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, instagram_url: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ instagram_url: e.target.value })}
                     />
                   </div>
                   <div className="cms-field">
@@ -1863,7 +2057,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.facebook_url || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, facebook_url: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ facebook_url: e.target.value })}
                     />
                   </div>
                   <div className="cms-field cms-span-2">
@@ -1871,7 +2065,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.footer_copyright || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, footer_copyright: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ footer_copyright: e.target.value })}
                     />
                   </div>
                 </div>
@@ -1884,7 +2078,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="checkbox"
                       checked={Boolean(draftConfig.newsletter_enabled)}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, newsletter_enabled: e.target.checked })}
+                      onChange={(e) => updateDraftConfigField({ newsletter_enabled: e.target.checked })}
                     />
                     <span>Enabled</span>
                   </label>
@@ -1895,7 +2089,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.newsletter_brand || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, newsletter_brand: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ newsletter_brand: e.target.value })}
                     />
                   </div>
                   <div className="cms-field">
@@ -1903,7 +2097,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.newsletter_title || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, newsletter_title: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ newsletter_title: e.target.value })}
                     />
                   </div>
                   <div className="cms-field cms-span-2">
@@ -1911,7 +2105,7 @@ export default function AdminCmsDashboard({
                     <textarea
                       rows={2}
                       value={draftConfig.newsletter_description || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, newsletter_description: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ newsletter_description: e.target.value })}
                     />
                   </div>
                   <div className="cms-field">
@@ -1919,7 +2113,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.newsletter_cta_label || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, newsletter_cta_label: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ newsletter_cta_label: e.target.value })}
                     />
                   </div>
                   <div className="cms-field">
@@ -1927,7 +2121,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.newsletter_privacy_note || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, newsletter_privacy_note: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ newsletter_privacy_note: e.target.value })}
                     />
                   </div>
                 </div>
@@ -1943,7 +2137,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.seo_title || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, seo_title: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ seo_title: e.target.value })}
                     />
                   </div>
                   <div className="cms-field">
@@ -1951,7 +2145,7 @@ export default function AdminCmsDashboard({
                     <input
                       type="text"
                       value={draftConfig.terms_button_label || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, terms_button_label: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ terms_button_label: e.target.value })}
                     />
                   </div>
                   <div className="cms-field cms-span-2">
@@ -1959,7 +2153,7 @@ export default function AdminCmsDashboard({
                     <textarea
                       rows={2}
                       value={draftConfig.seo_description || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, seo_description: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ seo_description: e.target.value })}
                     />
                   </div>
                   <div className="cms-field cms-span-2">
@@ -1967,7 +2161,7 @@ export default function AdminCmsDashboard({
                     <textarea
                       rows={6}
                       value={draftConfig.terms_clauses || ''}
-                      onChange={(e) => setDraftConfig({ ...draftConfig, terms_clauses: e.target.value })}
+                      onChange={(e) => updateDraftConfigField({ terms_clauses: e.target.value })}
                     />
                   </div>
                 </div>
@@ -2310,10 +2504,12 @@ export default function AdminCmsDashboard({
                     key={item.id}
                     type="button"
                     className="cms-media-tile cms-media-pick-tile"
-                    onClick={() => {
-                      applyImageUrlToTarget(item.public_url, mediaPickerTarget);
+                    onClick={async () => {
+                      const ok = await applyImageUrlToTarget(item.public_url, mediaPickerTarget, { saveNow: true });
                       setMediaPickerTarget(null);
-                      flashNotice('success', 'Selected image from Supabase Media Library.');
+                      if (ok) {
+                        flashNotice('success', 'Selected image from Supabase Media Library & published live!');
+                      }
                     }}
                   >
                     <div className="cms-media-tile-img">

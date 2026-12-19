@@ -99,6 +99,25 @@ export default function HolidayMiniPage() {
     return () => clearTimeout(timer);
   }, [isAdminOpen, siteConfig.newsletter_enabled, siteConfig.newsletter_delay_ms]);
 
+  // Re-fetch fresh Supabase CMS data whenever returning to a frontend tab
+  useEffect(() => {
+    if (isAdminOpen) return;
+    const handleFocus = () => {
+      loadCmsData();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadCmsData();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isAdminOpen, loadCmsData]);
+
   const openAdmin = () => {
     setIsAdminOpen(true);
     window.history.pushState({}, '', '/admin');
@@ -107,6 +126,7 @@ export default function HolidayMiniPage() {
   const closeAdmin = () => {
     setIsAdminOpen(false);
     window.history.pushState({}, '', '/');
+    loadCmsData();
   };
 
   const handleNewsletterSubmit = async (e) => {

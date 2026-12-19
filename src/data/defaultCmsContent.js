@@ -1,6 +1,6 @@
-import logoImg from '../assets/logo.png';
-import holidayTestimonial1Img from '../assets/holiday_testimonial_1.jpg';
-import holidayTestimonial2Img from '../assets/holiday_testimonial_2.jpg';
+const logoImg = '/logo.png';
+const holidayTestimonial1Img = '/holiday_testimonial_1.jpg';
+const holidayTestimonial2Img = '/holiday_testimonial_2.jpg';
 
 export const PAGE_SLUG = 'holiday-mini';
 export const SITE_CONFIG_ID = 'holiday-mini-2026';
