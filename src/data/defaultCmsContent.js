@@ -1,6 +1,9 @@
-const logoImg = '/logo.png';
-const holidayTestimonial1Img = '/holiday_testimonial_1.jpg';
-const holidayTestimonial2Img = '/holiday_testimonial_2.jpg';
+const SUPABASE_MEDIA_BASE =
+  'https://jmhawyevgyednvlnjhbr.supabase.co/storage/v1/object/public/holiday-cms-media/defaults';
+
+const logoImg = `${SUPABASE_MEDIA_BASE}/logo.webp`;
+const holidayTestimonial1Img = `${SUPABASE_MEDIA_BASE}/holiday-portrait-1.webp`;
+const holidayTestimonial2Img = `${SUPABASE_MEDIA_BASE}/holiday-portrait-2.webp`;
 
 export const PAGE_SLUG = 'holiday-mini';
 export const SITE_CONFIG_ID = 'holiday-mini-2026';
@@ -218,13 +221,13 @@ export const DEFAULT_SECTIONS = [
       items: [
         { id: 'p1', desktop: holidayTestimonial1Img, mobile: holidayTestimonial1Img, alt: 'Holiday family portrait in atelier setting', title: 'Holiday Studio Portrait' },
         { id: 'p2', desktop: holidayTestimonial2Img, mobile: holidayTestimonial2Img, alt: 'Holiday family portrait with daughter in gold dress', title: 'Holiday Elegance' },
-        { id: 'p3', desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-14-scaled.jpg', mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-14-scaled.jpg', alt: 'Candid moments of connection during holiday session', title: 'Candid Holiday Moments' },
-        { id: 'p4', desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-6-scaled.jpg', mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-6-scaled.jpg', alt: 'Holiday family portrait with festive wreath styling', title: 'Festive Atelier Atmosphere' },
-        { id: 'p5', desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-13-scaled.jpg', mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-13-scaled.jpg', alt: 'Mother and child holiday mini portrait session', title: 'Mother & Child Holiday Mini' },
-        { id: 'p6', desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-15-scaled.jpg', mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-15-scaled.jpg', alt: 'Joyful holiday portraits in atelier setting', title: 'Studio Holiday Joy' },
-        { id: 'p7', desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-11-scaled.jpg', mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-11-scaled.jpg', alt: 'Timeless holiday family photography', title: 'Timeless Holiday Portrait' },
-        { id: 'p8', desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-9-scaled.jpg', mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-9-scaled.jpg', alt: 'Couple portrait during holiday session', title: 'Golden Holiday Glow' },
-        { id: 'p9', desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-5-scaled.jpg', mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Fall-5-scaled.jpg', alt: 'Authentic and unhurried holiday family portrait', title: 'Unhurried Holiday Family' }
+        { id: 'p3', desktop: `${SUPABASE_MEDIA_BASE}/portfolio-3.webp`, mobile: `${SUPABASE_MEDIA_BASE}/portfolio-3.webp`, alt: 'Candid moments of connection during holiday session', title: 'Candid Holiday Moments' },
+        { id: 'p4', desktop: `${SUPABASE_MEDIA_BASE}/portfolio-4.webp`, mobile: `${SUPABASE_MEDIA_BASE}/portfolio-4.webp`, alt: 'Holiday family portrait with festive wreath styling', title: 'Festive Atelier Atmosphere' },
+        { id: 'p5', desktop: `${SUPABASE_MEDIA_BASE}/portfolio-5.webp`, mobile: `${SUPABASE_MEDIA_BASE}/portfolio-5.webp`, alt: 'Mother and child holiday mini portrait session', title: 'Mother & Child Holiday Mini' },
+        { id: 'p6', desktop: `${SUPABASE_MEDIA_BASE}/portfolio-6.webp`, mobile: `${SUPABASE_MEDIA_BASE}/portfolio-6.webp`, alt: 'Joyful holiday portraits in atelier setting', title: 'Studio Holiday Joy' },
+        { id: 'p7', desktop: `${SUPABASE_MEDIA_BASE}/portfolio-7.webp`, mobile: `${SUPABASE_MEDIA_BASE}/portfolio-7.webp`, alt: 'Timeless holiday family photography', title: 'Timeless Holiday Portrait' },
+        { id: 'p8', desktop: `${SUPABASE_MEDIA_BASE}/portfolio-8.webp`, mobile: `${SUPABASE_MEDIA_BASE}/portfolio-8.webp`, alt: 'Couple portrait during holiday session', title: 'Golden Holiday Glow' },
+        { id: 'p9', desktop: `${SUPABASE_MEDIA_BASE}/portfolio-9.webp`, mobile: `${SUPABASE_MEDIA_BASE}/portfolio-9.webp`, alt: 'Authentic and unhurried holiday family portrait', title: 'Unhurried Holiday Family' }
       ],
       cta_visible: false,
       cta_label: 'Book Your Session',
@@ -320,8 +323,8 @@ export const DEFAULT_SECTIONS = [
       paragraphs: [
         'Your portraits belong to a lot more than a screen. Each portrait can be transformed into elegant wall art that brings beauty, confidence, and joy into your home.'
       ],
-      image_desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Wall-Art-5-scaled.jpg',
-      image_mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/09/Wall-Art-6-mobile-scaled.jpg',
+      image_desktop: `${SUPABASE_MEDIA_BASE}/wall-art-desktop.webp`,
+      image_mobile: `${SUPABASE_MEDIA_BASE}/wall-art-mobile.webp`,
       image_alt: 'Timeless Wall Art Heirloom Treasures',
       image_caption: '',
       cta_visible: false,
@@ -351,8 +354,8 @@ export const DEFAULT_SECTIONS = [
       ],
       signoff_label: 'Love,',
       signature: 'Rachna',
-      image_desktop: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/07/PortraitsBySudha-Rachna-31-scaled.jpg',
-      image_mobile: 'https://lavenderblush-kudu-408789.hostingersite.com/wp-content/uploads/2026/07/PortraitsBySudha-Rachna-31-scaled.jpg',
+      image_desktop: `${SUPABASE_MEDIA_BASE}/about-rachna.webp`,
+      image_mobile: `${SUPABASE_MEDIA_BASE}/about-rachna.webp`,
       image_alt: 'Rachna holding camera in portrait atelier',
       image_caption: '',
       cta_visible: false,

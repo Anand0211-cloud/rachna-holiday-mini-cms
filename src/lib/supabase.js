@@ -344,7 +344,84 @@ export async function reorderSectionsInSupabase(sections) {
 }
 
 /**
- * Upload an image directly to Supabase Storage (`holiday-cms-media`) and log it in `holiday_cms_media`
+ * Convert an uploaded image file to optimized WebP in the browser before uploading to Supabase Storage.
+ * Keeps SVGs intact as vector files and never upscales smaller images.
+ */
+async function convertImageToWebp(file, { maxDimension = 2000, quality = 0.85 } = {}) {
+  if (!file || file.type === 'image/svg+xml') {
+    return file;
+  }
+
+  let bitmap = null;
+  let objectUrl = null;
+  try {
+    let source = null;
+    let srcWidth = 0;
+    let srcHeight = 0;
+
+    if (typeof createImageBitmap === 'function') {
+      try {
+        bitmap = await createImageBitmap(file);
+        source = bitmap;
+        srcWidth = bitmap.width;
+        srcHeight = bitmap.height;
+      } catch {
+        // Fallback to HTMLImageElement below
+      }
+    }
+
+    if (!source) {
+      objectUrl = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Could not decode image file for WebP conversion.'));
+        el.src = objectUrl;
+      });
+      source = img;
+      srcWidth = img.naturalWidth || img.width;
+      srcHeight = img.naturalHeight || img.height;
+    }
+
+    if (!srcWidth || !srcHeight) {
+      return file;
+    }
+
+    const scale = Math.min(1, maxDimension / Math.max(srcWidth, srcHeight));
+    const targetWidth = Math.max(1, Math.round(srcWidth * scale));
+    const targetHeight = Math.max(1, Math.round(srcHeight * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+
+    ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
+
+    const webpBlob = await new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/webp', quality);
+    });
+
+    if (!webpBlob) {
+      return file;
+    }
+
+    const baseName = (file.name || 'image').replace(/\.[^.]+$/, '');
+    const webpName = `${baseName}.webp`;
+    return new File([webpBlob], webpName, { type: 'image/webp' });
+  } catch (err) {
+    console.warn('WebP conversion fallback (uploading original):', err);
+    return file;
+  } finally {
+    if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
+ * Upload an image directly to Supabase Storage (`holiday-cms-media`) as optimized `.webp`
+ * and log it in `holiday_cms_media`.
  */
 export async function uploadCmsMediaToSupabase(file, altText = '') {
   try {
@@ -355,15 +432,18 @@ export async function uploadCmsMediaToSupabase(file, altText = '') {
       return { success: false, error: 'Image must be smaller than 25MB.' };
     }
 
-    const cleanName = (file.name || 'image.jpg')
+    const uploadFile = await convertImageToWebp(file);
+    const isSvg = uploadFile.type === 'image/svg+xml';
+    const contentType = isSvg ? 'image/svg+xml' : (uploadFile.type || 'image/webp');
+    const cleanName = (uploadFile.name || (isSvg ? 'image.svg' : 'image.webp'))
       .toLowerCase()
       .replace(/[^a-z0-9.\-_]/g, '_');
     const storagePath = `uploads/${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${cleanName}`;
 
     const { error: uploadError } = await supabase.storage
       .from(MEDIA_BUCKET)
-      .upload(storagePath, file, {
-        contentType: file.type || 'image/jpeg',
+      .upload(storagePath, uploadFile, {
+        contentType,
         cacheControl: '31536000',
         upsert: true
       });
@@ -385,12 +465,12 @@ export async function uploadCmsMediaToSupabase(file, altText = '') {
       .from(TABLES.MEDIA)
       .insert([
         {
-          file_name: file.name || cleanName,
+          file_name: uploadFile.name || cleanName,
           storage_path: storagePath,
           public_url: publicUrl,
-          alt_text: altText || file.name || '',
-          mime_type: file.type || 'image/jpeg',
-          size_bytes: file.size || 0
+          alt_text: altText || uploadFile.name || '',
+          mime_type: contentType,
+          size_bytes: uploadFile.size || 0
         }
       ])
       .select()
@@ -403,14 +483,15 @@ export async function uploadCmsMediaToSupabase(file, altText = '') {
     return {
       success: true,
       publicUrl,
+      convertedToWebp: contentType === 'image/webp',
       media: mediaRow || {
         id: storagePath,
-        file_name: file.name || cleanName,
+        file_name: uploadFile.name || cleanName,
         storage_path: storagePath,
         public_url: publicUrl,
         alt_text: altText || '',
-        mime_type: file.type || 'image/jpeg',
-        size_bytes: file.size || 0,
+        mime_type: contentType,
+        size_bytes: uploadFile.size || 0,
         created_at: new Date().toISOString()
       }
     };

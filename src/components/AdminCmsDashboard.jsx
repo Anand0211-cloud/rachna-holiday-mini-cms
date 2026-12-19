@@ -529,7 +529,12 @@ export default function AdminCmsDashboard({
       }
       const saved = await applyImageUrlToTarget(res.publicUrl, target, { saveNow: true });
       if (saved) {
-        flashNotice('success', 'Image uploaded to Supabase Storage & published live!');
+        flashNotice(
+          'success',
+          res.convertedToWebp
+            ? 'Converted to WebP, uploaded to Supabase Storage & published live!'
+            : 'Image uploaded to Supabase Storage & published live!'
+        );
       }
     } else {
       flashNotice(
@@ -642,7 +647,7 @@ export default function AdminCmsDashboard({
     setMediaUploading(false);
     e.target.value = '';
     if (okCount > 0) {
-      flashNotice('success', `Uploaded ${okCount} image${okCount > 1 ? 's' : ''} to Supabase Storage.`);
+      flashNotice('success', `Converted to WebP & uploaded ${okCount} image${okCount > 1 ? 's' : ''} to Supabase Storage.`);
     }
   };
 
